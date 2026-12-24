@@ -1,16 +1,18 @@
 .term {
-  /* kitty defaults: black bg, soft white text, PS1 colors from my bashrc */
-  --t-bg: #000000;
-  --t-bar: #1c1c1c; /* quick-key buttons */
-  --t-text: #dddddd;
-  --t-dim: #8a8a8a;
-  --t-green: #87d7ff; /* prompt / ok (bash 117) */
-  --t-path: #87afd7; /* bash 110 */
-  --t-git: #00ff00; /* bash 46 */
-  --t-dir: #1a8fff; /* ls dirs: bold blue (kitty color12) */
-  --t-blue: #5fafff;
-  --t-red: #ff5f5f;
-  --t-opacity: 90%; /* like kitty's background_opacity 0.9: the last page shows through */
+  /* my kitty: Charcoal colors, prompt and ls colors from my bashrc */
+  --t-bg: #181818;
+  --t-bar: #292929; /* quick-key buttons */
+  --t-text: #d4d4d4;
+  --t-cursor: #a3a3a3; /* cursor + selection */
+  --t-green: #98c379; /* ok (color2) */
+  --t-user: #96d2f0; /* PS1 user@host */
+  --t-path: #87afd7; /* PS1 path (110) */
+  --t-git: #87af87; /* PS1 branch (108) */
+  --t-arrow: #87d7ff; /* PS1 ❯ (117) */
+  --t-dir: #d7d7af; /* LS_COLORS di (187) */
+  --t-blue: #98bbdc; /* links (color12) */
+  --t-red: #e06c75; /* errors (color1) */
+  --t-opacity: 90%; /* the last page shows through */
 
   /* covers the whole window, the page you came from stays visible behind */
   position: fixed;
@@ -23,9 +25,9 @@
   padding: 0 0 calc(0.5rem + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--t-bg) var(--t-opacity), transparent);
   color: var(--t-text);
-  font-family: 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace;
-  font-size: 14px;
-  line-height: 1.45;
+  font-family: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace;
+  font-size: 16px;
+  line-height: 1.36; /* Noto Sans Mono's own line height, like kitty */
 }
 
 .term-window {
@@ -59,34 +61,74 @@
 .term-link { color: var(--t-blue); }
 .term-link:hover { text-decoration: underline; }
 
+.term ::selection { background: var(--t-cursor); color: var(--t-bg); }
+
+/* wraps under the prompt like a real shell line */
 .term-input {
-  display: flex;
-  gap: 0.5ch;
+  position: relative;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
-.term-prompt {
-  flex-shrink: 0;
-}
+/* the prompt comes back when the result is typed (still focused, so you can type ahead) */
+.term-busy { opacity: 0; }
 
-.ps-user { color: var(--t-green); }
+.ps-user { color: var(--t-user); }
 .ps-path { color: var(--t-path); }
 .ps-git { color: var(--t-git); }
-.term-dir { color: var(--t-dir); font-weight: 700; }
+.ps-arrow { color: var(--t-arrow); }
+.term-dir { color: var(--t-dir); }
 
-.term-input input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--t-text);
-  caret-color: var(--t-text);
-  caret-shape: block; /* kitty's block cursor (where supported) */
-  font-size: 16px; /* 16px+ stops iOS zoom on focus */
-  line-height: inherit;
+/* neofetch: logo left, info right; long info wraps in its own column */
+.term-fetch {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.5rem 0;
 }
 
-.term-input input:focus-visible { outline: none; }
+.fetch-logo {
+  flex-shrink: 0;
+  margin: 0;
+  color: #1793d1; /* Arch blue */
+  font: inherit;
+  font-size: 0.8em;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+
+.fetch-icon {
+  display: none; /* phones only */
+  flex-shrink: 0;
+  width: 110px;
+  height: 110px;
+  color: #1793d1;
+}
+
+.fetch-key { color: #1793d1; font-weight: 700; }
+
+/* invisible, only catches the typing */
+.term-input input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 0 0 28ch; /* prompt width, so a click lands on the right letter */
+  border: 0;
+  outline: 0;
+  opacity: 0;
+  font: inherit;
+}
+
+/* kitty's cursor: solid block, no blinking, hollow when not focused */
+.term-cursor { background: var(--t-cursor); color: var(--t-bg); }
+
+.term-input input:not(:focus) ~ .term-typed .term-cursor {
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px var(--t-cursor);
+}
 
 /* quick-tap commands for phones */
 .term-keys {
@@ -113,8 +155,16 @@
 
 @media (max-width: 768px) {
   .term { font-size: 13px; }
-  .term-input .term-prompt { display: none; }
-  .term-input::before { content: '❯'; color: var(--t-green); }
+  .term-fetch { gap: 0.75rem; }
+  .fetch-logo { display: none; }
+  .fetch-icon { display: block; }
+  .term-input input { font-size: 16px; } /* 16px+ stops iOS zoom on focus */
+}
+
+/* with a mouse and keyboard it's just a terminal, no buttons */
+@media (hover: hover) and (pointer: fine) {
+  .term { padding-bottom: 0; }
+  .term-keys { display: none; }
 }
 
 /* ---------- terminal colors per theme ---------- */
@@ -123,6 +173,9 @@
   --t-bg: #000;
   --t-bar: #0a0d0b;
   --t-green: #00ff66;
+  --t-user: var(--t-green);
+  --t-arrow: var(--t-green);
+  --t-cursor: var(--t-text);
   --t-path: #7dd3fc;
   --t-git: #00ff66;
   --t-dir: #7dd3fc;
@@ -132,8 +185,10 @@
   --t-bg: #06113f;
   --t-bar: #0a1d66;
   --t-text: #ffffff;
-  --t-dim: #a9c0ff;
   --t-green: #ffd31a;
+  --t-user: var(--t-green);
+  --t-arrow: var(--t-green);
+  --t-cursor: var(--t-text);
   --t-path: #6fd3ff;
   --t-git: #7cff6b;
   --t-dir: #6fd3ff;
@@ -143,15 +198,15 @@
   font-size: 19px;
 }
 
-[data-theme='sega'] .term-input input { font-size: 19px; }
-
 /* calm themes: the terminal uses the page palette */
 :is([data-theme='linen'], [data-theme='matte'], [data-theme='sage'], [data-theme='hygge'], [data-theme='spruce'], [data-theme='fjord']) .term {
   --t-bg: var(--bg);
   --t-bar: var(--surface);
   --t-text: var(--text);
-  --t-dim: var(--muted);
   --t-green: var(--accent);
+  --t-user: var(--t-green);
+  --t-arrow: var(--t-green);
+  --t-cursor: var(--t-text);
   --t-path: var(--muted);
   --t-git: var(--accent);
   --t-dir: var(--accent);

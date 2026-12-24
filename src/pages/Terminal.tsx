@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import "../css/terminal.css";
+import Neofetch from "../components/Neofetch";
 import { experience, profile, projects, quotes, skills, social } from "../data/site";
 import { awards, talks } from "../data/content";
 import { navigate, previousPage } from "../hooks/LOCAL/useRoute";
 import { setTheme } from "../hooks/LOCAL/useTheme";
 import { THEMES, isTheme } from "../lib/themes";
 
-type Line = { text: string; href?: string; kind?: "cmd" | "err" | "ok" | "dir" };
+type Line = { text: string; href?: string; kind?: "cmd" | "err" | "ok" | "dir" | "fetch" };
 
-
-// same colors as my bash PS1: user@host, path, ❯
-// same as my bash PS1: \u@\h (117) \w (110) $(git_branch) (46) ❯ (117)
+// same as my bash PS1: "\u@\h \w$(git_branch)❯ " (colors in terminal.css)
 const Prompt = () => (
   <span className="term-prompt">
-    <span className="ps-user">guest@jasurlive</span> <span className="ps-path">~</span>
+    <span className="ps-user">guest@jasurlive.uz</span> <span className="ps-path">~</span>
     <span className="ps-git">(main)</span>
-    <span className="ps-user">❯</span>
+    <span className="ps-arrow">❯</span>{" "}
   </span>
 );
 
@@ -27,7 +26,24 @@ const LINKS = [...projects, ...social];
 const out = (...rows: string[]): Line[] => rows.map((text) => ({ text }));
 const link = (text: string, href: string): Line => ({ text, href });
 
-type Command = { desc: string; run: (args: string[]) => Line[] | void };
+// typed: the result is typed out letter by letter instead of printed at once
+type Command = { desc: string; typed?: boolean; run: (args: string[]) => Line[] | void };
+
+// typing speed of the results (1 word = 5 letters)
+const WPM = 250;
+const LETTER_MS = 60_000 / (WPM * 10);
+
+type Typing = { rows: Line[]; shown: number };
+const typedSoFar = ({ rows, shown }: Typing): Line[] => {
+  const result: Line[] = [];
+  for (const l of rows) {
+    if (shown <= 0) break;
+    const letters = [...l.text]; // whole emojis, not halves
+    result.push({ ...l, text: letters.slice(0, shown).join("") });
+    shown -= letters.length;
+  }
+  return result;
+};
 
 const commands: Record<string, Command> = {
   help: {
@@ -37,14 +53,16 @@ const commands: Record<string, Command> = {
         text: `  ${name.padEnd(10)} ${c.desc}`,
       })),
   },
-  whoami: { desc: "who is Jasur", run: () => out(profile.name, profile.role, "", profile.about) },
+  whoami: { desc: "who is Jasur", typed: true, run: () => out(profile.name, profile.role, "", profile.about) },
   resume: {
     desc: "work & education",
+    typed: true,
     run: () => experience.map((e) => ({ text: `${e.icon} ${e.date.padEnd(20)} ${e.title}` })),
   },
-  skills: { desc: "tools I use", run: () => out(skills.join(" · ")) },
+  skills: { desc: "tools I use", typed: true, run: () => out(skills.join(" · ")) },
   projects: {
     desc: "web projects",
+    typed: true,
     run: () => [
       ...projects.map((p) => link(`  ${p.name.padEnd(12)} ${p.title}`, p.url)),
       { text: "tip: open <name>", kind: "ok" },
@@ -74,8 +92,8 @@ const commands: Record<string, Command> = {
       navigate(`/${p}`);
     },
   },
-  // folders in bold blue, like LS_COLORS di=1;34
-  ls: { desc: "list pages", run: () => [{ text: PAGES.join("  "), kind: "dir" }] },
+  // folders as name/, like _ls in my bashrc
+  ls: { desc: "list pages", run: () => [{ text: PAGES.map((p) => `${p}/`).join("  "), kind: "dir" }] },
   playlist: {
     desc: "open my music player (playlistGo)",
     run: () => {
@@ -83,7 +101,7 @@ const commands: Record<string, Command> = {
       return [{ text: "♫ opening playlist ...", kind: "ok" }];
     },
   },
-  wisdom: { desc: "random wisdom (typed out)", run: () => [] },
+  wisdom: { desc: "random wisdom", typed: true, run: () => [{ text: randomQuote(), kind: "ok" }] },
   theme: {
     desc: `switch theme: ${THEMES.join(" | ")}`,
     run: ([name]) => {
@@ -94,19 +112,7 @@ const commands: Record<string, Command> = {
       return [{ text: `theme: ${next}`, kind: "ok" }];
     },
   },
-  neofetch: {
-    desc: "system info",
-    run: () =>
-      out(
-        "   /\\      guest@jasurlive.uz",
-        "  /  \\     ------------------",
-        " /\\   \\    OS: jasurOS (React + Vite)",
-        "/  __  \\   Host: Tashkent, Uzbekistan 🇺🇿",
-        "/  (  )  \\  Shell: jsh 1.0",
-        "/__|  |__\\  Uptime: since 2015, still compiling",
-        `            Browser: ${navigator.userAgent.split(" ").pop()}`,
-      ),
-  },
+  neofetch: { desc: "system info", run: () => [{ text: "", kind: "fetch" }] },
   date: { desc: "current date", run: () => out(new Date().toString()) },
   echo: { desc: "print text", run: (args) => out(args.join(" ")) },
   history: { desc: "command history", run: () => [] },
@@ -119,8 +125,7 @@ const NAMES = Object.keys(commands);
 const randomQuote = () => quotes[Math.floor(Math.random() * quotes.length)];
 const WELCOME: Line[] = [
   { text: `Last login: ${new Date().toString().slice(0, 24)} on pts/0` },
-  { text: "jsh 1.0 — jasurlive.uz terminal", kind: "ok" },
-  { text: "type 'help' to see commands. tab completes, ↑/↓ for history." },
+  { text: "type 'help' to see commands. tab completes, ↑/↓ for history, esc closes." },
   { text: "" },
 ];
 
@@ -132,7 +137,14 @@ export default function Terminal() {
   }, []);
 
   const [lines, setLines] = useState<Line[]>(WELCOME);
-  const [input, setInput] = useState("");
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const [input, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  // changes the input and moves the block cursor (to the end by default)
+  const setInput = (text: string, at = text.length) => {
+    setText(text);
+    setCaret(at);
+  };
   const [past, setPast] = useState<string[]>([]);
   const [pos, setPos] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -154,7 +166,24 @@ export default function Terminal() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [lines]);
+  }, [lines, typing]);
+
+  // types the next letters, then moves the finished result into lines
+  useEffect(() => {
+    if (!typing) return;
+    const { rows, shown } = typing;
+    const letters = rows.flatMap((l) => [...l.text]);
+    const t = setTimeout(() => {
+      if (shown < letters.length) {
+        let next = shown + 1;
+        while (letters[next - 1] === " " && letters[next] === " ") next++; // column gaps in one go
+        return setTyping({ rows, shown: next });
+      }
+      setLines((l) => [...l, ...rows]);
+      setTyping(null);
+    }, LETTER_MS);
+    return () => clearTimeout(t);
+  }, [typing]);
 
   const run = (raw: string) => {
     const cmd = raw.trim();
@@ -165,8 +194,14 @@ export default function Terminal() {
     setPos(-1);
     setInput("");
 
+    // still typing the last result? print the rest of it now
+    if (typing) {
+      setLines((l) => [...l, ...typing.rows]);
+      setTyping(null);
+      if (!cmd) return; // just Enter: skip the typing
+    }
+
     if (name === "clear") return setLines([]);
-    if (name === "wisdom") return typeOut(echo, randomQuote());
     if (name === "history") {
       return setLines((l) => [...l, echo, ...past.map((h, i) => ({ text: `${String(i + 1).padStart(4)}  ${h}` }))]);
     }
@@ -176,20 +211,14 @@ export default function Terminal() {
       ? []
       : command
         ? (command.run(args) ?? [])
-        : [{ text: `${name}: command not found. type 'help'`, kind: "err" }];
+        : [{ text: `bash: ${name}: command not found. type 'help'`, kind: "err" }];
 
-    setLines((l) => [...l, echo, ...result]); 
-  };
-
-  // prints text letter by letter
-  const typeOut = (echo: Line, text: string) => {
-    setLines((l) => [...l, echo, { text: "", kind: "ok" }]);
-    let n = 0;
-    const t = setInterval(() => {
-      n++;
-      setLines((l) => [...l.slice(0, -1), { text: text.slice(0, n), kind: "ok" }]);
-      if (n >= text.length) clearInterval(t);
-    }, 35);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (command?.typed && !still) {
+      setLines((l) => [...l, echo]);
+      return setTyping({ rows: result, shown: 0 });
+    }
+    setLines((l) => [...l, echo, ...result]);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -220,6 +249,7 @@ export default function Terminal() {
 
     if (e.key === "l" && e.ctrlKey) {
       e.preventDefault();
+      setTyping(null);
       setLines([]);
     }
   };
@@ -228,14 +258,16 @@ export default function Terminal() {
     <main className="term" ref={rootRef} onClick={() => window.getSelection()?.isCollapsed && inputRef.current?.focus()}>
       <div className="term-window">
         <div className="term-body">
-          {lines.map((l, i) =>
+          {[...lines, ...(typing ? typedSoFar(typing) : [])].map((l, i) =>
             l.href ? (
               <a key={i} className="term-line term-link" href={l.href} target="_blank" rel="noreferrer">
                 {l.text}
               </a>
+            ) : l.kind === "fetch" ? (
+              <Neofetch key={i} />
             ) : l.kind === "cmd" ? (
               <div key={i} className="term-line term-cmd">
-                <Prompt /> {l.text}
+                <Prompt />{l.text}
               </div>
             ) : (
               <div key={i} className={`term-line ${l.kind ? `term-${l.kind}` : ""}`}>
@@ -244,12 +276,14 @@ export default function Terminal() {
             ),
           )}
 
-          <div className="term-input" ref={endRef}>
+          <div className={`term-input ${typing ? "term-busy" : ""}`} ref={endRef}>
             <Prompt />
+            {/* the real input is invisible: the text and kitty's block cursor are drawn below */}
             <input
               ref={inputRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => setInput(e.target.value, e.target.selectionStart ?? undefined)}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? input.length)}
               onKeyDown={onKeyDown}
               autoFocus
               autoCapitalize="off"
@@ -259,6 +293,11 @@ export default function Terminal() {
               enterKeyHint="send"
               aria-label="terminal input"
             />
+            <span className="term-typed" aria-hidden="true">
+              {input.slice(0, caret)}
+              <span className="term-cursor">{input[caret] ?? " "}</span>
+              {input.slice(caret + 1)}
+            </span>
           </div>
         </div>
       </div>
